@@ -8,6 +8,7 @@ use Magento\Framework\HTTP\ClientInterface;
 use Magento\Framework\Message\ManagerInterface;
 use Magento\OfflinePayments\Model\Cashondelivery;
 use Oxl\Delivery\Model\OxlDeliveryFactory;
+use Oxl\Delivery\Model\TaxDepartments;
 
 class Order extends \Magento\Framework\App\Helper\AbstractHelper
 {
@@ -37,6 +38,11 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
     protected $logger;
 
     /**
+     * @var \Oxl\Delivery\Model\TaxDepartments
+     */
+    protected $taxDepartments;
+
+    /**
      * Get the module config data
      *
      * @param \Magento\Framework\App\Helper\Context $context
@@ -44,19 +50,22 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
      * @param \Oxl\Delivery\Model\OxlDeliveryFactory $oxldelivery
      * @param \Magento\Framework\Message\ManagerInterface $messageManager
      * @param \Magento\Framework\HTTP\ClientInterface $client
+     * @param \Oxl\Delivery\Model\TaxDepartments $taxDepartments
      */
     public function __construct(
         Context $context,
         Session $checkoutSession,
         OxlDeliveryFactory $oxldelivery,
         ManagerInterface $messageManager,
-        ClientInterface $client
+        ClientInterface $client,
+        TaxDepartments $taxDepartments
     ) {
         $this->checkoutSession = $checkoutSession;
         $this->oxlDeliveryFactory = $oxldelivery->create();
         $this->messageManager = $messageManager;
         $this->client = $client;
         $this->logger = $context->getLogger();
+        $this->taxDepartments = $taxDepartments;
         parent::__construct($context);
     }
     /**
@@ -119,28 +128,44 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
                 "receiverShareAmount" => null
             ];
 
-            $iteration = count($order->getAllVisibleItems());
-            
-            foreach ($order->getAllVisibleItems() as $item) {
-                $price  = $item->getPrice();
-                // $count  = $item->get_quantity();
-                $weight = floatval($item->getWeight());
-                $quantity = (int)($item->getQtyOrdered());
+            $problems = $isCod ? $this->getCashOnDeliveryProblems($order->getAllVisibleItems()) : [];
+            if ($problems) {
+                $message = implode('; ', $problems);
+                $this->logger->critical('Econt: order ' . $order->getIncrementId() . ' was not sent, ' . $message);
+                $this->addOrderComment($order, __('Econt: the order was not sent. %1', $message));
+                return false;
+            }
 
-                array_push($data['items'], [
-                    'name' => $item->getName(),
-                    'SKU' => $item->getSku(),
-                    'URL' => '',
-                    'count' => $quantity,
-                    'hideCount' => '',
-                    'totalPrice' => $price * $quantity,
-                    'totalWeight' => $weight * $quantity
-                ]);
-                
+            $iteration = count($order->getAllVisibleItems());
+            $taxDepartments = $this->getTaxDepartments()['departments'];
+
+            foreach ($order->getAllVisibleItems() as $item) {
+                $weight = floatval($item->getWeight());
+                $quantity = $this->getItemQuantity($item);
+
+                $department = $this->getDepartment($taxDepartments, $item->getTaxPercent());
+
+                foreach ($this->splitToWholeCents($this->getItemTotal($item), $quantity) as $part) {
+                    $orderItem = [
+                        'name' => $item->getName(),
+                        'SKU' => $item->getSku(),
+                        'URL' => '',
+                        'count' => $part['count'],
+                        'hideCount' => '',
+                        'totalPrice' => $part['total'],
+                        'totalWeight' => $weight * $part['count']
+                    ];
+                    if ($department !== null) {
+                        $orderItem['alternativeDepartment'] = $department;
+                    }
+
+                    array_push($data['items'], $orderItem);
+                }
+
                 $data['shipmentDescription'] .= $item->getName() . ($iteration === 1 ? '' : ', ');
                 --$iteration;
             }
-            
+
             mb_strimwidth($data['shipmentDescription'], 0, 160, "...");
             
             if ($order->getTotalItemCount() > 1 && $data['cod']) {
@@ -164,16 +189,165 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
             $res = $this->client->getBody();
             $response = json_decode($res, true);
 
-            // Invalid username and password connection with Econt service
-            if (array_key_exists('type', $response) && $response['type'] === 'ExAccessDenied') {
-                $this->logger->error('Econt: Invalid private key. ' . $response['message']);
+            // Econt returns an error as an object with a type and a message, e.g. ExAccessDenied for a wrong key
+            if (!is_array($response) || array_key_exists('type', $response)) {
+                $message = is_array($response) ? ($response['type'] . ': ' . ($response['message'] ?? '')) : (string)$res;
+                $this->logger->error('Econt: updateOrder failed. ' . $message);
+                $this->addOrderComment($order, __('Econt: the order was not sent. %1', $message));
             }
 
             $this->checkoutSession->unsEcontShippingPriceCod();
         } catch (\Exception $ex) {
             $this->logger->error($ex->getMessage());
             $this->messageManager->addErrorMessage($ex->getMessage());
+            if (is_object($order)) {
+                $this->addOrderComment($order, __('Econt: the order was not sent. %1', $ex->getMessage()));
+            }
             return false;
+        }
+    }
+
+    /**
+     * What the customer pays for the row: with tax and after the cart discount.
+     *
+     * @param \Magento\Sales\Model\Order\Item|\Magento\Quote\Model\Quote\Item $item
+     * @return float
+     */
+    private function getItemTotal($item)
+    {
+        return round(
+            (float)$item->getRowTotal()
+            + (float)$item->getTaxAmount()
+            + (float)$item->getDiscountTaxCompensationAmount()
+            - (float)$item->getDiscountAmount(),
+            2
+        );
+    }
+
+    /**
+     * @param \Magento\Sales\Model\Order\Item|\Magento\Quote\Model\Quote\Item $item
+     * @return int
+     */
+    private function getItemQuantity($item)
+    {
+        return (int)($item->getQtyOrdered() ?? $item->getQty());
+    }
+
+    /**
+     * Econt takes the total of a row and refuses it when the price of one piece is not in whole cents
+     * ("Сумата на НП по опис и сбора от редовете в описа не може да се разминават"). Such a row, e.g. 7 pieces for
+     * 10.94 after a cart discount, goes as two rows with the same total: 6 x 1.56 and 1 x 1.58.
+     *
+     * @param float $total
+     * @param int $quantity
+     * @return array [['count' => int, 'total' => float], ...]
+     */
+    private function splitToWholeCents($total, $quantity)
+    {
+        $cents = (int)round($total * 100);
+        if ($quantity <= 1 || $cents % $quantity === 0) {
+            return [['count' => $quantity, 'total' => $cents / 100]];
+        }
+
+        $unit = (int)round($cents / $quantity);
+        $rest = $cents - $unit * ($quantity - 1);
+        if ($rest < 0) {
+            $unit = intdiv($cents, $quantity);
+            $rest = $cents - $unit * ($quantity - 1);
+        }
+
+        return [
+            ['count' => $quantity - 1, 'total' => $unit * ($quantity - 1) / 100],
+            ['count' => 1, 'total' => $rest / 100]
+        ];
+    }
+
+    /**
+     * @return array see TaxDepartments::parse
+     */
+    private function getTaxDepartments()
+    {
+        return $this->taxDepartments->parse($this->scopeConfig->getValue('carriers/econtdelivery/tax_departments'));
+    }
+
+    /**
+     * @param array $departments
+     * @param float|string|null $taxPercent
+     * @return string|null null for the main tax group
+     */
+    private function getDepartment($departments, $taxPercent)
+    {
+        if ($taxPercent === null) {
+            return null;
+        }
+
+        $department = $departments[$this->taxDepartments->formatTaxPercent($taxPercent)] ?? '';
+
+        return $department === '' ? null : $department;
+    }
+
+    /**
+     * Why an order with these items cannot go to Econt with cash on delivery. Econt issues the receipt of such an
+     * order from its rows, so a row that would get a wrong tax group or that Econt refuses must stop the order:
+     * - the table with the departments is broken;
+     * - an item has a tax rate without a row in the table, or no tax rate at all (e.g. a bundle with a dynamic
+     *   price). Econt would register it in the main tax group. Not checked while the table is empty: the shop
+     *   sells without the departments;
+     * - the total of a row is less than a cent for each piece (3 pieces for 0.02), so it cannot go as rows with
+     *   a price in whole cents.
+     *
+     * @param iterable $items quote or order items
+     * @return string[] empty when the order is fine
+     */
+    public function getCashOnDeliveryProblems($items)
+    {
+        $config = $this->getTaxDepartments();
+        $problems = [];
+        foreach ($config['errors'] as $error) {
+            $problems[] = 'the setting "Tax Rate Departments" is wrong: ' . $error;
+        }
+
+        foreach ($items as $item) {
+            $name = '"' . $item->getSku() . '"';
+
+            if ($config['departments']) {
+                $taxPercent = $item->getTaxPercent();
+                if ($taxPercent === null) {
+                    $problems[] = 'the item ' . $name . ' has no tax rate';
+                } else {
+                    $taxPercent = $this->taxDepartments->formatTaxPercent($taxPercent);
+                    if (!array_key_exists($taxPercent, $config['departments'])) {
+                        $problems[] = 'no department for the tax rate ' . $taxPercent . '% of the item ' . $name;
+                    }
+                }
+            }
+
+            $cents = (int)round($this->getItemTotal($item) * 100);
+            $quantity = $this->getItemQuantity($item);
+            if ($cents < 0 || ($cents > 0 && $cents < $quantity)) {
+                $problems[] = 'the total ' . number_format($cents / 100, 2, '.', '') . ' of ' . $quantity
+                    . ' pieces of the item ' . $name . ' cannot be split in whole cents';
+            }
+        }
+
+        return array_values(array_unique($problems));
+    }
+
+    /**
+     * Leaves the failure in the order history, so it is seen in the admin and not only in the log.
+     *
+     * @param \Magento\Sales\Model\Order $order
+     * @param \Magento\Framework\Phrase|string $comment
+     * @return void
+     */
+    private function addOrderComment($order, $comment)
+    {
+        try {
+            if ($order->getId()) {
+                $order->addCommentToStatusHistory((string)$comment)->save();
+            }
+        } catch (\Exception $ex) {
+            $this->logger->error($ex->getMessage());
         }
     }
 }

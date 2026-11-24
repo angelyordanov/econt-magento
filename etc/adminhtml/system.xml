@@ -26,6 +26,12 @@
             <label>Econt Demo Service</label>
             <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
           </field>
+          <field id="tax_departments" translate="label comment" sortOrder="70" showInDefault="1" showInWebsite="0" showInStore="0">
+            <label>Tax Rate Departments</label>
+            <frontend_model>Oxl\Delivery\Block\Adminhtml\Form\Field\TaxDepartments</frontend_model>
+            <backend_model>Oxl\Delivery\Model\Config\Backend\TaxDepartments</backend_model>
+            <comment>Online sales without a cash register: the department of the agreement with Econt for each tax rate of the products. Leave the department empty for the tax rate of the main tax group. An order with cash on delivery and a tax rate that is not listed here is refused.</comment>
+          </field>
           <field id="specificerrmsg" translate="label" type="textarea" sortOrder="80" showInDefault="1" showInWebsite="1" showInStore="0">
             <label>Displayed Error Message</label>
           </field>
