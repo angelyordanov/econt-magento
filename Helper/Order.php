@@ -7,7 +7,9 @@ use Magento\Framework\App\Helper\Context;
 use Magento\Framework\HTTP\ClientInterface;
 use Magento\Framework\Message\ManagerInterface;
 use Magento\OfflinePayments\Model\Cashondelivery;
+use Oxl\Delivery\Model\Offices;
 use Oxl\Delivery\Model\OxlDeliveryFactory;
+use Oxl\Delivery\Model\ShopShipping;
 use Oxl\Delivery\Model\TaxDepartments;
 
 class Order extends \Magento\Framework\App\Helper\AbstractHelper
@@ -43,6 +45,16 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
     protected $taxDepartments;
 
     /**
+     * @var \Oxl\Delivery\Model\ShopShipping
+     */
+    protected $shopShipping;
+
+    /**
+     * @var \Oxl\Delivery\Model\Offices
+     */
+    protected $offices;
+
+    /**
      * Get the module config data
      *
      * @param \Magento\Framework\App\Helper\Context $context
@@ -51,6 +63,8 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
      * @param \Magento\Framework\Message\ManagerInterface $messageManager
      * @param \Magento\Framework\HTTP\ClientInterface $client
      * @param \Oxl\Delivery\Model\TaxDepartments $taxDepartments
+     * @param \Oxl\Delivery\Model\ShopShipping $shopShipping
+     * @param \Oxl\Delivery\Model\Offices $offices
      */
     public function __construct(
         Context $context,
@@ -58,7 +72,9 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
         OxlDeliveryFactory $oxldelivery,
         ManagerInterface $messageManager,
         ClientInterface $client,
-        TaxDepartments $taxDepartments
+        TaxDepartments $taxDepartments,
+        ShopShipping $shopShipping,
+        Offices $offices
     ) {
         $this->checkoutSession = $checkoutSession;
         $this->oxlDeliveryFactory = $oxldelivery->create();
@@ -66,6 +82,8 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
         $this->client = $client;
         $this->logger = $context->getLogger();
         $this->taxDepartments = $taxDepartments;
+        $this->shopShipping = $shopShipping;
+        $this->offices = $offices;
         parent::__construct($context);
     }
     /**
@@ -106,21 +124,7 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
                 'currency' => $order->getOrderCurrencyCode(),
                 'shipmentDescription' => '',
                 'shipmentNumber' => '',
-                'customerInfo' => [
-                    'id' => $this->checkoutSession->getEcontId(),
-                    'name' => '',
-                    'face' => '',
-                    'phone' => '',
-                    'email' => '',
-                    'countryCode' => '',
-                    'cityName' => '',
-                    'postCode' => '',
-                    'officeCode' => '',
-                    'zipCode' => '',
-                    'address' => '',
-                    'priorityFrom' => '',
-                    'priorityTo' => ''
-                ],
+                'customerInfo' => $this->getCustomerInfo($order),
                 'items' => [
                     
                 ],
@@ -128,7 +132,9 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
                 "receiverShareAmount" => null
             ];
 
-            $problems = $isCod ? $this->getCashOnDeliveryProblems($order->getAllVisibleItems()) : [];
+            // The shipping that the shop charges itself is part of the cash on delivery, so it is a row for Econt
+            $shipping = $isCod ? $this->getShopShipping($order, $order->getStoreId()) : null;
+            $problems = $isCod ? $this->getCashOnDeliveryProblems($order->getAllVisibleItems(), $shipping) : [];
             if ($problems) {
                 $message = implode('; ', $problems);
                 $this->logger->critical('Econt: order ' . $order->getIncrementId() . ' was not sent, ' . $message);
@@ -164,6 +170,24 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
 
                 $data['shipmentDescription'] .= $item->getName() . ($iteration === 1 ? '' : ', ');
                 --$iteration;
+            }
+
+            if ($shipping) {
+                $shippingItem = [
+                    'name' => (string)__('Shipping'),
+                    'SKU' => '',
+                    'URL' => '',
+                    'count' => 1,
+                    'hideCount' => 1,
+                    'totalPrice' => $shipping['total'],
+                    'totalWeight' => 0
+                ];
+                $department = $this->getDepartment($taxDepartments, $shipping['tax_percent']);
+                if ($department !== null) {
+                    $shippingItem['alternativeDepartment'] = $department;
+                }
+
+                array_push($data['items'], $shippingItem);
             }
 
             mb_strimwidth($data['shipmentDescription'], 0, 160, "...");
@@ -205,6 +229,56 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
             }
             return false;
         }
+    }
+
+    /**
+     * Who gets the shipment and where. With the price of the shop (Model\ShopShipping) it is the customer of the
+     * order and the office of the office picker; otherwise the customer info of the confirmed Econt form.
+     *
+     * @param \Magento\Sales\Model\Order $order
+     * @return array
+     */
+    public function getCustomerInfo($order)
+    {
+        $info = [
+            'id' => '',
+            'name' => '',
+            'face' => '',
+            'phone' => '',
+            'email' => '',
+            'countryCode' => '',
+            'cityName' => '',
+            'postCode' => '',
+            'officeCode' => '',
+            'zipCode' => '',
+            'address' => '',
+            'priorityFrom' => '',
+            'priorityTo' => ''
+        ];
+
+        $office = $this->shopShipping->isEnabled($order->getStoreId())
+            ? $this->offices->get($this->checkoutSession->getEcontOfficeCode())
+            : null;
+        $address = $order->getShippingAddress();
+        if (!$office || !$address) {
+            $info['id'] = $this->checkoutSession->getEcontId();
+
+            return $info;
+        }
+
+        $person = trim($address->getFirstname() . ' ' . $address->getLastname());
+        $company = trim((string)$address->getCompany());
+
+        $info['name'] = $company !== '' ? $company : $person;
+        $info['face'] = $company !== '' ? $person : '';
+        $info['phone'] = (string)$address->getTelephone();
+        $info['email'] = (string)($order->getCustomerEmail() ?: $address->getEmail());
+        $info['countryCode'] = 'BGR';
+        $info['cityName'] = $office['city'];
+        $info['postCode'] = $office['post_code'];
+        $info['officeCode'] = $office['code'];
+
+        return $info;
     }
 
     /**
@@ -287,6 +361,43 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
     }
 
     /**
+     * The shipping that the shop charges the customer itself (Model\ShopShipping): what the customer pays for it,
+     * with tax, and its tax rate. Econt adds nothing for the shipping in this case, so with cash on delivery it is
+     * a row of the order, with the department of its tax rate.
+     *
+     * The tax rate is taken from the amounts. The tax of the shipping is rounded together with the rows of the
+     * order, so 3.33 + 0.66 for a price of 3.99 gives 19.82%: the rate of the table within half a percent is taken.
+     *
+     * @param \Magento\Sales\Model\Order|\Magento\Quote\Model\Quote\Address $source an order or a shipping address
+     * @param int|string|null $storeId
+     * @return array|null ['total' => float, 'tax_percent' => string] or null when there is no such shipping
+     */
+    public function getShopShipping($source, $storeId = null)
+    {
+        if (!$this->shopShipping->isEnabled($storeId)) {
+            return null;
+        }
+
+        $amount = (float)$source->getShippingAmount();
+        $tax = (float)$source->getShippingTaxAmount();
+        $inclTax = $source->getShippingInclTax() !== null ? (float)$source->getShippingInclTax() : $amount + $tax;
+        $total = round($inclTax - (float)$source->getShippingDiscountAmount(), 2);
+        if ($total <= 0) {
+            return null;
+        }
+
+        $taxPercent = $amount > 0 ? $tax / $amount * 100 : 0;
+        foreach (array_keys($this->getTaxDepartments()['departments']) as $listed) {
+            if (abs((float)$listed - $taxPercent) <= 0.5) {
+                $taxPercent = (float)$listed;
+                break;
+            }
+        }
+
+        return ['total' => $total, 'tax_percent' => $this->taxDepartments->formatTaxPercent($taxPercent)];
+    }
+
+    /**
      * Why an order with these items cannot go to Econt with cash on delivery. Econt issues the receipt of such an
      * order from its rows, so a row that would get a wrong tax group or that Econt refuses must stop the order:
      * - the table with the departments is broken;
@@ -297,9 +408,10 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
      *   a price in whole cents.
      *
      * @param iterable $items quote or order items
+     * @param array|null $shipping the shipping that the shop charges itself (getShopShipping)
      * @return string[] empty when the order is fine
      */
-    public function getCashOnDeliveryProblems($items)
+    public function getCashOnDeliveryProblems($items, $shipping = null)
     {
         $config = $this->getTaxDepartments();
         $problems = [];
@@ -328,6 +440,12 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
                 $problems[] = 'the total ' . number_format($cents / 100, 2, '.', '') . ' of ' . $quantity
                     . ' pieces of the item ' . $name . ' cannot be split in whole cents';
             }
+        }
+
+        if ($shipping && $config['departments']
+            && !array_key_exists($shipping['tax_percent'], $config['departments'])
+        ) {
+            $problems[] = 'no department for the tax rate ' . $shipping['tax_percent'] . '% of the shipping';
         }
 
         return array_values(array_unique($problems));

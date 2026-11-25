@@ -26,6 +26,16 @@
             <label>Econt Demo Service</label>
             <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
           </field>
+          <field id="shop_price" translate="label comment" type="text" sortOrder="64" showInDefault="1" showInWebsite="1" showInStore="0">
+            <label>Shipping Price for the Customer</label>
+            <validate>validate-number validate-zero-or-greater</validate>
+            <comment>Empty: the price comes from Econt. With a price here the shop charges the shipping itself, for every payment method. Set the shop at Econt to charge the customer nothing (a fixed price of 0): Econt adds its own fixed price to the cash on delivery and gives no price for an order without it. With cash on delivery the shipping goes to Econt as a row of the order.</comment>
+          </field>
+          <field id="shop_free_above" translate="label comment" type="text" sortOrder="66" showInDefault="1" showInWebsite="1" showInStore="0">
+            <label>Free Shipping for Orders Above</label>
+            <validate>validate-number validate-zero-or-greater</validate>
+            <comment>The total of the items with tax, after the cart discount. Empty: the shipping is never free. Used only with a shipping price for the customer.</comment>
+          </field>
           <field id="tax_departments" translate="label comment" sortOrder="70" showInDefault="1" showInWebsite="0" showInStore="0">
             <label>Tax Rate Departments</label>
             <frontend_model>Oxl\Delivery\Block\Adminhtml\Form\Field\TaxDepartments</frontend_model>

@@ -37,6 +37,11 @@ class Shippingmodule extends AbstractCarrier implements CarrierInterface
     private $helper;
 
     /**
+     * @var \Oxl\Delivery\Model\ShopShipping
+     */
+    private $shopShipping;
+
+    /**
      * @param \Magento\Framework\App\Config\ScopeConfigInterface $scopeConfig
      * @param \Magento\Quote\Model\Quote\Address\RateResult\ErrorFactory $rateErrorFactory
      * @param \Psr\Log\LoggerInterface $logger
@@ -44,6 +49,7 @@ class Shippingmodule extends AbstractCarrier implements CarrierInterface
      * @param \Magento\Quote\Model\Quote\Address\RateResult\MethodFactory $rateMethodFactory
      * @param \Magento\Checkout\Model\Session $checkoutSession
      * @param \Oxl\Delivery\Helper\Data $helper
+     * @param \Oxl\Delivery\Model\ShopShipping $shopShipping
      * @param array $data
      */
     public function __construct(
@@ -54,6 +60,7 @@ class Shippingmodule extends AbstractCarrier implements CarrierInterface
         \Magento\Quote\Model\Quote\Address\RateResult\MethodFactory $rateMethodFactory,
         \Magento\Checkout\Model\Session $checkoutSession,
         \Oxl\Delivery\Helper\Data $helper,
+        \Oxl\Delivery\Model\ShopShipping $shopShipping,
         array $data = []
     ) {
         parent::__construct($scopeConfig, $rateErrorFactory, $logger, $data);
@@ -62,6 +69,7 @@ class Shippingmodule extends AbstractCarrier implements CarrierInterface
         $this->rateMethodFactory = $rateMethodFactory;
         $this->checkoutSession = $checkoutSession;
         $this->helper = $helper;
+        $this->shopShipping = $shopShipping;
     }
 
     /**
@@ -83,12 +91,18 @@ class Shippingmodule extends AbstractCarrier implements CarrierInterface
         $items = $request->getAllItems();
         $quote = $items ? reset($items)->getQuote() : $this->checkoutSession->getQuote();
 
-        $price = $this->helper->getQuoteShippingCost(
-            $this->checkoutSession,
-            $quote,
-            $request->getPackageValueWithDiscount(),
-            $request->getPackageWeight()
-        ) ?? 0;
+        // The price of the shop, when it sets one: known before the Econt form, the same for every payment method
+        $itemsTotal = $this->helper->getQuoteItemsTotal($quote);
+        $price = $this->shopShipping->getPrice($itemsTotal, $quote->getStoreId());
+
+        if ($price === null) {
+            $price = $this->helper->getQuoteShippingCost(
+                $this->checkoutSession,
+                $quote,
+                $itemsTotal,
+                $request->getPackageWeight()
+            ) ?? 0;
+        }
 
         /** @var \Magento\Shipping\Model\Rate\Result $result */
         $result = $this->rateResultFactory->create();

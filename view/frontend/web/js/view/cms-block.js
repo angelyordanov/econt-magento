@@ -79,10 +79,35 @@ define([
                     opened: this.prepareIframe(baseUrl, cdata)
                 }
                 
-                $('#econt-iframe-modal').modal(data);
-                $('#econt-iframe-modal').modal('openModal');
+                this.getFormModal(data).openModal();
                 footer = $('.modal-footer')
                 footer.css('display', 'none');
+            },
+            /**
+             * The shop sets the shipping price itself (the setting "Shipping Price for the Customer"). The carrier
+             * already has that price and the customer chooses the office in the office picker of the page
+             * (shipping/office-picker), so the Econt form is not used.
+             */
+            hasShopShippingPrice: function () {
+                return !!(window.checkoutConfig && window.checkoutConfig.econt_shop_shipping_price);
+            },
+            /**
+             * The Magento modal with the Econt form. It is created and reached as the widget itself, not through
+             * $(...).modal(): a theme that loads Bootstrap replaces that jQuery plugin with the Bootstrap one,
+             * which only dims the page and leaves the form where it is in the markup.
+             */
+            getFormModal: function (options) {
+                var element = $('#econt-iframe-modal');
+                var instance = element.data('mage-modal') || element.data('mageModal');
+
+                if (!instance) {
+                    instance = modal(options || {}, element);
+                }
+
+                return instance;
+            },
+            toggleFormModal: function () {
+                this.getFormModal().toggleModal();
             },
             prepareIframe: function ( url, cdata ) {
                 var iframe;
@@ -91,7 +116,12 @@ define([
 
                 const address = quote.shippingAddress();
 
-                orderParams.order_total = checkoutConfig.totalsData.subtotal_with_discount;
+                // What the customer pays for the items: with tax, after the cart discount (negative in the totals).
+                // With catalog prices that include tax subtotal_with_discount is without the tax.
+                const totals = quote.getTotals()() || checkoutConfig.totalsData;
+                orderParams.order_total = totals.subtotal_incl_tax
+                    ? Math.round((totals.subtotal_incl_tax + (totals.discount_amount || 0)) * 100) / 100
+                    : totals.subtotal_with_discount;
                 orderParams.order_currency = checkoutConfig.totalsData.quote_currency_code;
                 orderParams.customer_name = address?.firstname + ' ' + address?.lastname;
                 orderParams.customer_company = address?.company;
@@ -101,6 +131,9 @@ define([
                 orderParams.customer_post_code = address?.postcode;
                 orderParams.customer_phone = address?.telephone;
                 orderParams.ignore_history = 1;
+                // The Econt form in the language of the shop: Bulgarian, or English for any other language.
+                // Without it the form takes the language from its own cookie or from the browser.
+                orderParams.lang = /^bg/i.test(document.documentElement.lang || '') ? 'bg' : 'en';
                 orderParams.customer_email = cdata.validatedEmailValue;
 
                 _.forEach(address?.street, function (str, index) {
@@ -241,7 +274,7 @@ define([
             },
             blah: function (data) {
                 var totals = quote.getTotals()();
-                if (Object.keys(this.shipping_data).length === 0) {
+                if (Object.keys(this.shipping_data).length === 0 || this.hasShopShippingPrice()) {
                     return;
                 }
                 if ( quote.shippingMethod() && quote.shippingMethod().carrier_code != "econtdelivery" ) {
@@ -333,12 +366,14 @@ define([
                     actions: {
                         always: function () {
                             if ( proceed && data ) {
-                                _that.updateShippingPrice(data);
+                                if ( !_that.hasShopShippingPrice() ) {
+                                    _that.updateShippingPrice(data);
+                                }
                                 $('#place_iframe_here').empty();
                                 _that.storeSessionPriceData(data);
                             } else {
                                 if (modal) {
-                                    modal.modal('toggleModal');
+                                    _that.toggleFormModal();
                                 }
                             }
                         }
@@ -351,14 +386,23 @@ define([
                 );
             },
             checkCustomerData: function (shippingAddress) {
-                return this.hasValidProps(shippingAddress, ['firstname', 'lastname', 'street', 'city', 'postcode']);
+                // A checkout that leaves the address to the Econt form hides the street, city or postcode fields
+                // of its own shipping form. The customer cannot fill a hidden field, so it is not asked for:
+                // the Econt form returns the address.
+                var form = $('#shipping-new-address-form');
+                var inputNames = { street: 'street[0]' };
+                var required = ['firstname', 'lastname', 'street', 'city', 'postcode'].filter(function (key) {
+                    var input = form.find('[name="' + (inputNames[key] || key) + '"]');
+
+                    return !input.length || input.is(':visible');
+                });
+
+                return this.hasValidProps(shippingAddress, required);
             }
         }
 
-        if ( quote.shippingMethod() && quote.shippingMethod().carrier_code != "econtdelivery" ) {
-            return;
-        }
-
+        // Always there: with another shipping method chosen when the page loads (a returning cart), the customer
+        // can still switch to Econt, and the button and the form need the helper
         window.econtModalHelper = econtModalHelper;
 
         return econtModalHelper.main

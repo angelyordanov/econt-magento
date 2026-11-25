@@ -14,4 +14,10 @@
             <resource ref="anonymous"/>
         </resources>
     </route>
+    <route url="/V1/econt/delivery/set-office" method="POST">
+        <service class="Oxl\Delivery\Api\OxlDeliveryManagementInterface" method="setOffice"/>
+        <resources>
+            <resource ref="anonymous"/>
+        </resources>
+    </route>
 </routes>

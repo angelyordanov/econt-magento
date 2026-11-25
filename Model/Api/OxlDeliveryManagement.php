@@ -5,6 +5,7 @@ namespace Oxl\Delivery\Model\Api;
 use \Oxl\Delivery\Api\OxlDeliveryManagementInterface;
 use \Oxl\Delivery\Model\OxlDeliveryFactory;
 use \Oxl\Delivery\Helper\DataFactory;
+use \Oxl\Delivery\Model\Offices;
 
 class OxlDeliveryManagement implements OxlDeliveryManagementInterface
 {
@@ -21,19 +22,27 @@ class OxlDeliveryManagement implements OxlDeliveryManagementInterface
      * @var \Oxl\Delivery\Helper\Data
      */
     protected $helper;
+
+    /**
+     * @var \Oxl\Delivery\Model\Offices
+     */
+    protected $offices;
     
     /**
      * Constructor
      *
      * @param OxlDeliveryFactory $testApiFactory
      * @param DataFactory $data
+     * @param Offices $offices
      */
     public function __construct(
         OxlDeliveryFactory $testApiFactory,
-        DataFactory $data
+        DataFactory $data,
+        Offices $offices
     ) {
         $this->testApiFactory = $testApiFactory;
         $this->helper = $data;
+        $this->offices = $offices;
     }
 
     /**
@@ -78,5 +87,22 @@ class OxlDeliveryManagement implements OxlDeliveryManagementInterface
         $model->getCheckoutSession()->setEcontServerPrices(null);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Keeps the Econt office that the customer chose in the office picker of the checkout.
+     *
+     * @api
+     *
+     * @param string $office_code
+     *
+     * @return int status
+     */
+    public function setOffice($office_code = null)
+    {
+        $office = $this->offices->get($office_code);
+        $this->testApiFactory->create()->getCheckoutSession()->setEcontOfficeCode($office ? $office['code'] : null);
+
+        return $office ? self::SUCCESS : self::LOCAL_ERROR;
     }
 }

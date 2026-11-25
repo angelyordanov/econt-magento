@@ -1,6 +1,7 @@
 <?xml version="1.0"?>
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:Event/etc/events.xsd">
     <event name="sales_model_service_quote_submit_before">
+        <observer name="oxl_check_office" instance="Oxl\Delivery\Observer\CheckOffice" />
         <observer name="oxl_check_shipping_price" instance="Oxl\Delivery\Observer\CheckShippingPrice" />
         <observer name="oxl_check_tax_departments" instance="Oxl\Delivery\Observer\CheckTaxDepartments" />
     </event>

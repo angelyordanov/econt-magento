@@ -1,5 +1,41 @@
-<div class="checkout-block" id="block-custom" style="display: none">
-    <button type="button" class="button action primary" id="econtGetModalData">
+<div class="checkout-block" id="block-custom" style="display: none" data-bind="visible: econtChosen">
+    <!-- ko ifnot: officePicker.enabled -->
+    <button type="button" class="button action primary" id="econtGetModalData" data-bind="click: openForm">
         <span data-bind="i18n: 'Calculate price'"></span>
     </button>
+    <!-- /ko -->
+    <!-- ko if: officePicker.enabled -->
+    <div class="econt-office-picker" data-bind="with: officePicker">
+        <div class="message error" data-bind="visible: error"><span data-bind="text: error"></span></div>
+        <div class="econt-row">
+            <div class="field econt-city">
+                <label class="label" for="econt-office-city"><span data-bind="i18n: 'Town or village'"></span></label>
+                <select class="select" id="econt-office-city" data-bind="
+                    options: cities,
+                    optionsText: 'label',
+                    optionsValue: 'id',
+                    optionsCaption: cityCaption,
+                    value: cityId,
+                    valueAllowUnset: true,
+                    enable: loaded"></select>
+            </div>
+            <button type="button" class="action econt-locator" data-bind="click: openLocator, enable: loaded">
+                <span data-bind="i18n: 'Office Locator'"></span>
+            </button>
+        </div>
+        <div class="econt-row">
+            <div class="field econt-office">
+                <label class="label" for="econt-office-code"><span data-bind="i18n: 'Office or Econtomat'"></span></label>
+                <select class="select" id="econt-office-code" data-bind="
+                    options: cityOffices,
+                    optionsText: officeLabel,
+                    optionsValue: 'code',
+                    optionsCaption: officeCaption,
+                    value: officeCode,
+                    valueAllowUnset: true,
+                    enable: cityOffices().length"></select>
+            </div>
+        </div>
+    </div>
+    <!-- /ko -->
 </div>

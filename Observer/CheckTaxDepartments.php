@@ -52,7 +52,10 @@ class CheckTaxDepartments implements \Magento\Framework\Event\ObserverInterface
             return;
         }
 
-        $problems = $this->helper->getCashOnDeliveryProblems($quote->getAllVisibleItems());
+        $problems = $this->helper->getCashOnDeliveryProblems(
+            $quote->getAllVisibleItems(),
+            $this->helper->getShopShipping($quote->getShippingAddress(), $quote->getStoreId())
+        );
         if ($problems) {
             $this->logger->critical(sprintf(
                 'Econt: the order of quote %s with cash on delivery is refused: %s. '

@@ -181,12 +181,53 @@ class Data extends \Magento\Framework\App\Helper\AbstractHelper
     }
 
     /**
+     * Whether the shipping prices of the shop include tax (Sales > Tax > Calculation Settings > Shipping Prices)
+     *
+     * @param int|string|null $storeId
+     * @return bool
+     */
+    public function shippingPriceIncludesTax($storeId = null)
+    {
+        return $this->scopeConfig->isSetFlag(
+            'tax/calculation/shipping_includes_tax',
+            \Magento\Store\Model\ScopeInterface::SCOPE_STORE,
+            $storeId
+        );
+    }
+
+    /**
+     * What the customer pays for the items of the cart: with tax and after the cart discount, in the base currency.
+     * Econt takes its shipping price from this amount (e.g. free delivery above a total), and its cash on delivery
+     * is the sum of the same rows. With catalog prices that include tax the subtotal with discount of the address
+     * is without the tax, so it cannot be used for that.
+     *
+     * The row total with tax is there before the shipping rates are collected, the tax amount of the row is not.
+     *
+     * @param \Magento\Quote\Model\Quote $quote
+     * @return float
+     */
+    public function getQuoteItemsTotal($quote)
+    {
+        $total = 0;
+        foreach ($quote->getAllVisibleItems() as $item) {
+            $rowTotal = $item->getBaseRowTotalInclTax();
+            if ($rowTotal === null) {
+                $rowTotal = $item->getBaseRowTotal();
+            }
+
+            $total += (float)$rowTotal - (float)$item->getBaseDiscountAmount();
+        }
+
+        return round($total, 2);
+    }
+
+    /**
      * Econt shipping cost of a quote, with the prices from the Econt server (OrdersService.getPrice) for the customer
      * info id from the Econt form. The amounts are in the base currency, like the shipping rates.
      *
      * @param \Magento\Checkout\Model\Session $checkoutSession
      * @param \Magento\Quote\Model\Quote $quote
-     * @param float $total Base subtotal with discount of the shipping address
+     * @param float $total What the customer pays for the items (getQuoteItemsTotal)
      * @param float $weight Weight of the shipping address
      * @param bool $fresh Ask Econt even if the prices are in the session
      * @return float|null null without a confirmed Econt form or if Econt gives no price
@@ -276,6 +317,50 @@ class Data extends \Magento\Framework\App\Helper\AbstractHelper
         }
 
         return round((float)$result['receiverDueAmount'], 2);
+    }
+
+    /**
+     * Asks Econt whether it takes a delivery to this customer (OrdersService.getPrice, which saves nothing): the
+     * office, the phone and the name are checked by Econt before the order is placed, as its form did.
+     *
+     * @param array $customerInfo name, phone, officeCode, ...
+     * @param string $currency
+     * @return string|null what Econt does not accept; null when it accepts the data or does not answer
+     */
+    public function getCustomerInfoProblem(array $customerInfo, $currency)
+    {
+        try {
+            $this->client->setHeaders([
+                'Content-Type' => 'application/json',
+                'Authorization' => $this->getPrivateKey()
+            ]);
+            $this->client->setOptions([
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
+                CURLOPT_TIMEOUT => 6
+            ]);
+            $this->client->post($this->getServiceUrl() . 'services/OrdersService.getPrice.json', json_encode([
+                'cod' => false,
+                'currency' => $currency,
+                'customerInfo' => $customerInfo,
+                'items' => [[
+                    'name' => 'Order',
+                    'count' => 1,
+                    'totalPrice' => 1,
+                    'totalWeight' => 1
+                ]]
+            ]));
+            $result = json_decode((string)$this->client->getBody(), true);
+        } catch (\Exception $ex) {
+            $this->_logger->error('Econt: getPrice failed: ' . $ex->getMessage());
+            return null;
+        }
+
+        if (is_array($result) && isset($result['type'], $result['message'])) {
+            return (string)$result['message'];
+        }
+
+        return null;
     }
 
     /**

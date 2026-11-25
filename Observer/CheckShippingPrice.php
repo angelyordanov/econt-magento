@@ -5,6 +5,7 @@ namespace Oxl\Delivery\Observer;
 use Magento\Checkout\Model\Session;
 use Magento\Framework\Exception\LocalizedException;
 use Oxl\Delivery\Helper\Data;
+use Oxl\Delivery\Model\ShopShipping;
 
 class CheckShippingPrice implements \Magento\Framework\Event\ObserverInterface
 {
@@ -19,15 +20,22 @@ class CheckShippingPrice implements \Magento\Framework\Event\ObserverInterface
     protected $checkoutSession;
 
     /**
+     * @var \Oxl\Delivery\Model\ShopShipping
+     */
+    protected $shopShipping;
+
+    /**
      * Constructor
      *
      * @param \Oxl\Delivery\Helper\Data $helper
      * @param \Magento\Checkout\Model\Session $checkoutSession
+     * @param \Oxl\Delivery\Model\ShopShipping $shopShipping
      */
-    public function __construct(Data $helper, Session $checkoutSession)
+    public function __construct(Data $helper, Session $checkoutSession, ShopShipping $shopShipping)
     {
         $this->helper = $helper;
         $this->checkoutSession = $checkoutSession;
+        $this->shopShipping = $shopShipping;
     }
 
     /**
@@ -49,19 +57,37 @@ class CheckShippingPrice implements \Magento\Framework\Event\ObserverInterface
         }
 
         $address = $quote->getShippingAddress();
-        $cost = $this->helper->getQuoteShippingCost(
-            $this->checkoutSession,
-            $quote,
-            $address->getBaseSubtotalWithDiscount(),
-            $address->getWeight(),
-            true
-        );
+        $itemsTotal = $this->helper->getQuoteItemsTotal($quote);
+
+        // With the price of the shop Econt delivers to the office of the office picker (Observer\CheckOffice).
+        // Otherwise it delivers to the address of its form, so no order goes without a confirmed form.
+        $cost = $this->shopShipping->getPrice($itemsTotal, $quote->getStoreId());
+        if ($cost === null && trim((string)$this->checkoutSession->getEcontId()) === '') {
+            throw new LocalizedException(__("You can't submit order, if shipping price is not calculated properly!"));
+        }
+
+        if ($cost === null) {
+            $cost = $this->helper->getQuoteShippingCost(
+                $this->checkoutSession,
+                $quote,
+                $itemsTotal,
+                $address->getWeight(),
+                true
+            );
+        }
 
         if ($cost === null) {
             throw new LocalizedException(__("You can't submit order, if shipping price is not calculated properly!"));
         }
 
-        if (abs($cost - (float)$order->getBaseShippingAmount()) >= 0.005) {
+        // The price of the carrier is the shipping amount of the order, or the amount with tax when the shipping
+        // prices of the shop include tax
+        $withTax = $this->helper->shippingPriceIncludesTax($quote->getStoreId());
+        $charged = $withTax && $order->getBaseShippingInclTax() !== null
+            ? (float)$order->getBaseShippingInclTax()
+            : (float)$order->getBaseShippingAmount();
+
+        if (abs($cost - $charged) >= 0.005) {
             $address->setCollectShippingRates(true);
             throw new LocalizedException(
                 __('The Econt shipping price has changed. Please review the updated total and place your order again.')

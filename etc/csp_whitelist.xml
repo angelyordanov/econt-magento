@@ -13,6 +13,8 @@
             <values>
                 <value id="econt-frame-demo" type="host">delivery-demo.econt.com</value>
                 <value id="econt-frame-prod" type="host">delivery.econt.com</value>
+                <value id="econt-locator-demo" type="host">staging.officelocator.econt.com</value>
+                <value id="econt-locator-prod" type="host">officelocator.econt.com</value>
             </values>
         </policy>
 

@@ -22,6 +22,7 @@ define([
   'Magento_Checkout/js/checkout-data',
   'uiRegistry',
   'mage/translate',
+  'Oxl_Delivery/js/view/shipping/office-picker',
   'Magento_Checkout/js/model/shipping-rate-service'
 ], function (
     $,
@@ -46,7 +47,8 @@ define([
     checkoutDataResolver,
     checkoutData,
     registry,
-    $t
+    $t,
+    officePicker
 ) {
   
     'use strict';
@@ -64,7 +66,17 @@ define([
                         if ( quote.shippingMethod().carrier_code != "econtdelivery" ) {
                             stepNavigator.next();
                         } else {
-                            if (mixin.checkShippingPrice(quote.getTotals()())) {
+                            if (officePicker.enabled) {
+                                // The price of the shop may be 0 (free shipping); the office is what is needed
+                                if (officePicker.office()) {
+                                    stepNavigator.next();
+                                } else {
+                                    alert({
+                                        title: $.mage.__('Delivery with Econt'),
+                                        content: $.mage.__('Please choose an Econt office or Econtomat.'),
+                                    });
+                                }
+                            } else if (mixin.checkShippingPrice(quote.getTotals()())) {
                                 stepNavigator.next();
                             } else {
                                 alert({
