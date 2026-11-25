@@ -8,14 +8,14 @@ $order = $block->getOrder();
     <?php if ($block->getWaybillPopupUrl() === null): ?>
         <span class="title"><?= $escaper->escapeHtml(__('No waybill available')) ?></span>
     <?php else: ?>
-    <button id="oxl-tracking-status" type="button" class="action action-advanced-reports" 
-        data-index="analytics-service-link" 
-        title="<?= $escaper->escapeHtml(__('Generate Waybill')) ?>" 
-        onclick="popWin('<?= $escaper->escapeUrl($block->getWaybillPopupUrl()); ?>',
-            'trackshipment',
-            'width=800,height=600,resizable=yes,scrollbars=yes')"
+    <?php /* A plain link: the URL comes from Econt and must not reach JavaScript */ ?>
+    <a id="oxl-tracking-status" class="action-default action-advanced-reports"
+        data-index="analytics-service-link"
+        title="<?= $escaper->escapeHtmlAttr(__('Generate Waybill')) ?>"
+        href="<?= $escaper->escapeUrl($block->getWaybillPopupUrl()); ?>"
+        target="_blank" rel="noopener noreferrer"
         data-ui-id="oxl-tracking-status">
         <span><?= $escaper->escapeHtml(__('Print')); ?></span>
-    </button>
+    </a>
     <?php endif; ?>
 </div>

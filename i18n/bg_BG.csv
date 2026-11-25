@@ -34,3 +34,6 @@
 "We cannot deliver to this office. Please choose another one.","Не можем да доставим до този офис. Моля, изберете друг."
 "Please choose an Econt office or Econtomat.","Моля, изберете офис или Еконтомат на Еконт."
 "Econt does not accept the delivery: %1","Еконт не приема доставката: %1"
+"The office could not be saved. Please choose it again.","Офисът не беше записан. Моля, изберете го отново."
+"The office is being saved. Please try again in a moment.","Офисът се записва. Моля, опитайте отново след малко."
+"Econt delivers to an office in Bulgaria only. Please choose Bulgaria as the country.","Еконт доставя само до офис в България. Моля, изберете България като държава."

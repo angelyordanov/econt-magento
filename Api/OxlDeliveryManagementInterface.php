@@ -21,10 +21,11 @@ interface OxlDeliveryManagementInterface
      * @param string $econt_id
      * @param float $shipping_price
      * @param float $shipping_price_cod
+     * @param string $form_key
      *
-     * @return \Oxl\Delivery\Api\Data\OxlDeliveryInterface
+     * @return int status
      */
-    public function setPaymentData($econt_id, $shipping_price, $shipping_price_cod);
+    public function setPaymentData($econt_id, $shipping_price, $shipping_price_cod, $form_key = null);
 
     /**
      * Keeps the Econt office that the customer chose in the office picker of the checkout.
@@ -32,8 +33,9 @@ interface OxlDeliveryManagementInterface
      * @api
      *
      * @param string $office_code
+     * @param string $form_key
      *
      * @return int status
      */
-    public function setOffice($office_code);
+    public function setOffice($office_code, $form_key = null);
 }

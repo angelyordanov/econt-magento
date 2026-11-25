@@ -119,6 +119,13 @@ class Data extends \Magento\Framework\App\Helper\AbstractHelper
             return ['error' => $ex->getMessage()];
         }
 
+        // The demo service of Econt has no createLabelSession: it answers with an empty body. Its form still takes
+        // the private key of the demo shop as the token, as the form did before the label sessions. Never with the
+        // real service: the key of the real shop does not leave the server.
+        if ($result === null && $this->isDemo() && (int)$this->client->getStatus() === 200) {
+            $result = (string)$this->getPrivateKey();
+        }
+
         if (!is_string($result) || $result === '') {
             return ['error' => $result['message'] ?? 'Unknown error'];
         }
@@ -410,6 +417,6 @@ class Data extends \Magento\Framework\App\Helper\AbstractHelper
             $trackNumbers[] = $track->getTrackNumber();
         }
         $tracking_number = isset($trackNumbers[0]) ? $trackNumbers[0] : '';
-        return 'https://www.econt.com/services/track-shipment/' . $tracking_number;
+        return 'https://www.econt.com/services/track-shipment/' . rawurlencode((string)$tracking_number);
     }
 }

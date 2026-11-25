@@ -14,6 +14,10 @@ use Oxl\Delivery\Model\TaxDepartments;
 
 class Order extends \Magento\Framework\App\Helper\AbstractHelper
 {
+    public const OFFICE_CODE = 'econt_office_code';
+
+    public const CUSTOMER_INFO_ID = 'econt_customer_info_id';
+
     /**
      * @var \Magento\Checkout\Model\Session
      */
@@ -232,8 +236,37 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
     }
 
     /**
+     * Keeps with the order where Econt delivers it: the office of the office picker or the customer info id of the
+     * Econt form. It is in the additional information of the payment, which is saved with the order and needs no
+     * column of its own.
+     *
+     * @param \Magento\Sales\Model\Order $order
+     * @param string $key OFFICE_CODE or CUSTOMER_INFO_ID
+     * @param string $value
+     * @return void
+     */
+    public function setDeliveryData($order, $key, $value)
+    {
+        if ($order->getPayment()) {
+            $order->getPayment()->setAdditionalInformation($key, (string)$value);
+        }
+    }
+
+    /**
+     * @param \Magento\Sales\Model\Order $order
+     * @param string $key OFFICE_CODE or CUSTOMER_INFO_ID
+     * @return string|null
+     */
+    public function getDeliveryData($order, $key)
+    {
+        return $order->getPayment() ? $order->getPayment()->getAdditionalInformation($key) : null;
+    }
+
+    /**
      * Who gets the shipment and where. With the price of the shop (Model\ShopShipping) it is the customer of the
      * order and the office of the office picker; otherwise the customer info of the confirmed Econt form.
+     * Both are taken from the order, where the checkout has left them (Observer\CheckOffice,
+     * Observer\CheckShippingPrice), and not from the session of whoever sends the order.
      *
      * @param \Magento\Sales\Model\Order $order
      * @return array
@@ -256,12 +289,10 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
             'priorityTo' => ''
         ];
 
-        $office = $this->shopShipping->isEnabled($order->getStoreId())
-            ? $this->offices->get($this->checkoutSession->getEcontOfficeCode())
-            : null;
+        $office = $this->offices->get($this->getDeliveryData($order, self::OFFICE_CODE));
         $address = $order->getShippingAddress();
         if (!$office || !$address) {
-            $info['id'] = $this->checkoutSession->getEcontId();
+            $info['id'] = (string)$this->getDeliveryData($order, self::CUSTOMER_INFO_ID);
 
             return $info;
         }

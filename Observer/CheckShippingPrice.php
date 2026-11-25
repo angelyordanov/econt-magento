@@ -62,8 +62,18 @@ class CheckShippingPrice implements \Magento\Framework\Event\ObserverInterface
         // With the price of the shop Econt delivers to the office of the office picker (Observer\CheckOffice).
         // Otherwise it delivers to the address of its form, so no order goes without a confirmed form.
         $cost = $this->shopShipping->getPrice($itemsTotal, $quote->getStoreId());
-        if ($cost === null && trim((string)$this->checkoutSession->getEcontId()) === '') {
-            throw new LocalizedException(__("You can't submit order, if shipping price is not calculated properly!"));
+        if ($cost === null) {
+            $customerInfoId = trim((string)$this->checkoutSession->getEcontId());
+            if ($customerInfoId === '') {
+                throw new LocalizedException(
+                    __("You can't submit order, if shipping price is not calculated properly!")
+                );
+            }
+
+            // Kept with the order: it is sent to Econt from the order (Helper\Order::getCustomerInfo)
+            if ($order->getPayment()) {
+                $order->getPayment()->setAdditionalInformation(\Oxl\Delivery\Helper\Order::CUSTOMER_INFO_ID, $customerInfoId);
+            }
         }
 
         if ($cost === null) {

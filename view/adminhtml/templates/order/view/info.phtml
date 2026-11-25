@@ -14,11 +14,9 @@ $popupUrl = $block->helper(\Oxl\Delivery\Helper\Data::class)->getTrackingPopupUr
         <?php  if ($order->getTracksCollection()->count()): ?>
             <?php if ($order->getShippingMethod() === 'econtdelivery_econtdelivery'): ?>
                 <p>
-                    <a href="#" id="linkId" onclick="popWin(
-                    '<?= $escaper->escapeHtml($popupUrl) ?>',
-                    'trackshipment',
-                        'width=800,height=600,resizable=yes,scrollbars=yes')"
-                    title="<?= $escaper->escapeHtml(__('Track Order')) ?>">
+                    <?php /* A plain link: the URL holds the tracking number, which must not reach JavaScript */ ?>
+                    <a href="<?= $escaper->escapeUrl($popupUrl) ?>" id="linkId" target="_blank" rel="noopener noreferrer"
+                    title="<?= $escaper->escapeHtmlAttr(__('Track Order')) ?>">
                         <?= $escaper->escapeHtml(__('Track Order')) ?>
                     </a>
                 </p>

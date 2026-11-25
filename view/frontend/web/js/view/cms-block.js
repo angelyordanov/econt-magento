@@ -12,7 +12,8 @@ define([
     'Magento_Checkout/js/model/error-processor',
     'Magento_Checkout/js/model/shipping-service',
     'Magento_Checkout/js/model/resource-url-manager',
-    'Magento_Checkout/js/model/shipping-rate-registry'
+    'Magento_Checkout/js/model/shipping-rate-registry',
+    'mage/cookies'
     ], function (
         $,
         _,
@@ -165,7 +166,8 @@ define([
                     JSON.stringify({
                         econt_id: data.id,
                         shipping_price: data.shipping_price,
-                        shipping_price_cod: data.shipping_price_cod
+                        shipping_price_cod: data.shipping_price_cod,
+                        form_key: $.mage.cookies.get('form_key')
                     }),
                     false
                 ).done(function (result) {

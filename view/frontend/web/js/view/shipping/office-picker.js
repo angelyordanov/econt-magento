@@ -4,7 +4,8 @@ define([
     'mage/storage',
     'Magento_Checkout/js/model/quote',
     'Magento_Ui/js/modal/modal',
-    'mage/translate'
+    'mage/translate',
+    'mage/cookies'
 ], function ($, ko, storage, quote, modal) {
     'use strict';
 
@@ -21,7 +22,11 @@ define([
     var error = ko.observable('');
     var cityId = ko.observable();
     var officeCode = ko.observable();
+    // The office that the server has confirmed as saved; undefined while a save is on its way or has failed
+    var savedCode = ko.observable(config.office || '');
+    var saves = 0;
     var locator = null;
+    var locatorFrame = null;
 
     function compare(a, b) {
         return a.localeCompare(b, 'bg');
@@ -121,12 +126,46 @@ define([
         }
     });
 
+    /**
+     * Saves the office in the session of the customer. The order is placed only with an office that the server
+     * has confirmed (isSaved): after a failed save the session may still hold the office chosen before.
+     */
+    function save(code) {
+        var current = ++saves;
+
+        code = code || '';
+        savedCode(undefined);
+
+        storage.post(config.set_office_url, JSON.stringify({
+            office_code: code,
+            form_key: $.mage.cookies.get('form_key')
+        }), false).done(function (status) {
+            // An answer to an older choice says nothing about the last one
+            if (current !== saves) {
+                return;
+            }
+
+            // 1: saved; 2: the server has no such office and has cleared its own
+            if (Number(status) === 1 || code === '') {
+                savedCode(code);
+            } else {
+                savedCode('');
+                officeCode(undefined);
+                error($.mage.__('We cannot deliver to this office. Please choose another one.'));
+            }
+        }).fail(function () {
+            if (current === saves) {
+                error($.mage.__('The office could not be saved. Please choose it again.'));
+            }
+        });
+    }
+
     officeCode.subscribe(function (code) {
         error('');
         fillAddresses();
 
-        if (config.set_office_url) {
-            storage.post(config.set_office_url, JSON.stringify({ office_code: code || '' }), false);
+        if ((code || '') !== savedCode()) {
+            save(code);
         }
     });
 
@@ -188,6 +227,7 @@ define([
         );
 
         // The widget itself and not $(...).modal(): a theme that loads Bootstrap replaces that jQuery plugin
+        locatorFrame = element.find('iframe')[0];
         locator = modal({
             type: 'popup',
             title: $.mage.__('Office Locator'),
@@ -197,6 +237,7 @@ define([
             closed: function () {
                 element.remove();
                 locator = null;
+                locatorFrame = null;
             }
         }, element);
         locator.openModal();
@@ -205,7 +246,10 @@ define([
     window.addEventListener('message', function (message) {
         var chosen = message.data && message.data.office;
 
-        if (!locator || !config.locator_url || message.origin !== config.locator_url || !chosen) {
+        // Only messages from the locator in the popup: its window and its origin
+        if (!locatorFrame || message.source !== locatorFrame.contentWindow
+            || message.origin !== config.locator_url || !chosen
+        ) {
             return;
         }
 
@@ -225,6 +269,10 @@ define([
         cityId: cityId,
         officeCode: officeCode,
         office: office,
+        // The chosen office is the one in the session of the customer on the server
+        isSaved: function () {
+            return !!officeCode() && savedCode() === officeCode();
+        },
         cityCaption: $.mage.__('Choose a town or village'),
         officeCaption: $.mage.__('Choose an office or Econtomat'),
         officeLabel: function (item) {

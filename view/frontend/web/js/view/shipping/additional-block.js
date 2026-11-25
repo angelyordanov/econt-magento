@@ -5,9 +5,10 @@ define([
     'Magento_Checkout/js/model/quote',
     'Oxl_Delivery/js/view/shipping/office-picker',
     'Magento_Checkout/js/model/payment/additional-validators',
+    'underscore',
     'Oxl_Delivery/js/view/cms-block',
     'mage/translate'
-], function (Component, $, ko, quote, officePicker, additionalValidators) {
+], function (Component, $, ko, quote, officePicker, additionalValidators, _) {
     'use strict';
 
     function isEcontChosen() {
@@ -29,11 +30,18 @@ define([
         validate: function () {
             var picker;
 
-            if (!officePicker.enabled || !isEcontChosen() || officePicker.office()) {
+            if (!officePicker.enabled || !isEcontChosen() || officePicker.isSaved()) {
                 return true;
             }
 
-            officePicker.error($.mage.__('Please choose an Econt office or Econtomat.'));
+            // With an office chosen it is still on its way to the server, or the save has failed and its
+            // message is already shown
+            if (!officePicker.office()) {
+                officePicker.error($.mage.__('Please choose an Econt office or Econtomat.'));
+            } else if (!officePicker.error()) {
+                officePicker.error($.mage.__('The office is being saved. Please try again in a moment.'));
+            }
+
             picker = document.querySelector('.econt-office-picker');
             if (picker) {
                 picker.scrollIntoView({ block: 'center' });
@@ -59,13 +67,15 @@ define([
         econtModalHelper.shipping_data = data
 
         if ( data.shipment_error ) {
-            content = data.shipment_error
+            // The alert renders HTML, and these texts come from the frame
+            content = _.escape(data.shipment_error)
         } else {
             econtModalHelper.updateShippingAddress(data);
             proceed = true
             content = $.mage.__('Delivery cost') + ': '
-                + data['shipping_price'] + ' ' + data['shipping_price_currency_sign']
-                + " ( + " + econtModalHelper.shipping_price_cod + ' ' + data['shipping_price_currency_sign']
+                + _.escape(data['shipping_price']) + ' ' + _.escape(data['shipping_price_currency_sign'])
+                + " ( + " + _.escape(econtModalHelper.shipping_price_cod) + ' '
+                + _.escape(data['shipping_price_currency_sign'])
                 + ' ' + $.mage.__('cash on delivery') + ').'
         }
 

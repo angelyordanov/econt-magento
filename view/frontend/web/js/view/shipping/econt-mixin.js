@@ -68,7 +68,7 @@ define([
                         } else {
                             if (officePicker.enabled) {
                                 // The price of the shop may be 0 (free shipping); the office is what is needed
-                                if (officePicker.office()) {
+                                if (officePicker.isSaved()) {
                                     stepNavigator.next();
                                 } else {
                                     alert({

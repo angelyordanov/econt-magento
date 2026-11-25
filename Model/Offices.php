@@ -4,6 +4,7 @@ namespace Oxl\Delivery\Model;
 
 use Magento\Framework\App\CacheInterface;
 use Magento\Framework\HTTP\ClientInterface;
+use Magento\Framework\Lock\LockManagerInterface;
 use Magento\Framework\Serialize\Serializer\Json;
 use Oxl\Delivery\Helper\Data;
 use Psr\Log\LoggerInterface;
@@ -14,7 +15,8 @@ use Psr\Log\LoggerInterface;
  * not in the form of Econt.
  *
  * The list is the public nomenclature of Econt, which needs no account. It is kept in the cache for a day. A second
- * copy without a lifetime is used while Econt does not answer.
+ * copy without a lifetime is used while Econt does not answer: after a failed request Econt is not asked again for
+ * a few minutes, and only one request at a time asks it, so a slow Econt does not hold every request of the shop.
  */
 class Offices
 {
@@ -31,6 +33,12 @@ class Offices
     private const CACHE_KEY = 'oxl_delivery_offices_';
 
     private const CACHE_LIFETIME = 86400;
+
+    private const RETRY_AFTER = 300;
+
+    private const LOCK_NAME = 'oxl_delivery_offices';
+
+    private const TIMEOUT = 10;
 
     /**
      * @var CacheInterface
@@ -58,6 +66,11 @@ class Offices
     private $logger;
 
     /**
+     * @var LockManagerInterface
+     */
+    private $lockManager;
+
+    /**
      * @var array|null
      */
     private $offices;
@@ -68,14 +81,17 @@ class Offices
      * @param Json $json
      * @param Data $helper
      * @param LoggerInterface $logger
+     * @param LockManagerInterface $lockManager
      */
     public function __construct(
         CacheInterface $cache,
         ClientInterface $client,
         Json $json,
         Data $helper,
-        LoggerInterface $logger
+        LoggerInterface $logger,
+        LockManagerInterface $lockManager
     ) {
+        $this->lockManager = $lockManager;
         $this->cache = $cache;
         $this->client = $client;
         $this->json = $json;
@@ -93,17 +109,35 @@ class Offices
             return $this->offices;
         }
 
-        $key = self::CACHE_KEY . ($this->helper->isDemo() ? 'demo' : 'real');
+        $mode = $this->helper->isDemo() ? 'demo' : 'real';
+        $key = self::CACHE_KEY . $mode;
+
         $offices = $this->read($key);
-        if (!$offices) {
+        if ($offices !== null) {
+            return $this->offices = $offices;
+        }
+
+        $backup = $this->read($key . '_backup') ?? [];
+
+        // Another request is asking Econt right now: the last known list is good enough
+        $lock = self::LOCK_NAME . '_' . $mode;
+        if (!$this->lockManager->lock($lock, 0)) {
+            return $backup;
+        }
+
+        try {
             $offices = $this->fetch();
             if ($offices) {
                 $data = $this->json->serialize($offices);
                 $this->cache->save($data, $key, [], self::CACHE_LIFETIME);
                 $this->cache->save($data, $key . '_backup');
             } else {
-                $offices = $this->read($key . '_backup');
+                // Also an empty list: the next requests wait for the retry time instead of for Econt
+                $offices = $backup;
+                $this->cache->save($this->json->serialize($offices), $key, [], self::RETRY_AFTER);
             }
+        } finally {
+            $this->lockManager->unlock($lock);
         }
 
         return $this->offices = $offices;
@@ -141,22 +175,22 @@ class Offices
 
     /**
      * @param string $key
-     * @return array
+     * @return array|null null when the cache has no such entry
      */
     private function read($key)
     {
         $data = $this->cache->load($key);
-        if (!$data) {
-            return [];
+        if (!is_string($data) || $data === '') {
+            return null;
         }
 
         try {
             $offices = $this->json->unserialize($data);
         } catch (\InvalidArgumentException $ex) {
-            return [];
+            return null;
         }
 
-        return is_array($offices) ? $offices : [];
+        return is_array($offices) ? $offices : null;
     }
 
     /**
@@ -170,7 +204,7 @@ class Offices
             $this->client->setOptions([
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_SSL_VERIFYHOST => 2,
-                CURLOPT_TIMEOUT => 20
+                CURLOPT_TIMEOUT => self::TIMEOUT
             ]);
             $this->client->post(
                 $this->helper->isDemo() ? self::DEMO_URL : self::REAL_URL,
@@ -193,6 +227,12 @@ class Offices
             $city = $office['address']['city'] ?? [];
             $code = trim((string)($office['code'] ?? ''));
             if ($code === '' || ($city['country']['code3'] ?? '') !== self::COUNTRY) {
+                continue;
+            }
+
+            // Some offices take only post, cargo or pallets: Econt refuses a waybill of the shop to them
+            // ("Невалиден обслужващ офис. Допустими офиси за този тип пратка са ...")
+            if (!in_array('courier', (array)($office['shipmentTypes'] ?? []), true)) {
                 continue;
             }
 

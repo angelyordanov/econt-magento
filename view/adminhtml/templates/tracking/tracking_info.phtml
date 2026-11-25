@@ -116,15 +116,54 @@ require([
         },
         addTrackingCode: function(data) {
             var id;
-            dwe("body").trigger('processStart');
-            trackingControl.add();
-            id = dwe('tbody#track_row_container tr').length;
-            setTimeout(function() {
-                dwe('#trackingT' + id).val('Econt');
-                dwe('#trackingN' + id).val(data.shipmentNumber);
-            }, 800);
+            var exists;
+
             this.waybill_url = data.pdfURL;
-            dwe("body").trigger('processStop');
+
+            // The number is added once, also when the status is checked again
+            exists = dwe('tbody#track_row_container input[name$="[number]"]').filter(function () {
+                return dwe(this).val() === String(data.shipmentNumber);
+            }).length > 0;
+            if (exists) {
+                return;
+            }
+
+            trackingControl.add();
+            // The row that trackingControl has just added; the number of rows is another one after a deleted row
+            id = trackingControl.index;
+            // The Econt carrier and not "Custom Value": the e-mail and the account of the customer then link the
+            // number to the tracking page of Econt (Model\Carrier\Shippingmodule::getTrackingInfo)
+            if (dwe('#trackingC' + id + ' option[value="econtdelivery"]').length) {
+                dwe('#trackingC' + id).val('econtdelivery');
+            }
+            dwe('#trackingT' + id).val('Econt');
+            dwe('#trackingN' + id).val(data.shipmentNumber);
+        },
+        /**
+         * The waybill may already be there when the page is opened: it was made in the Econt form and the page
+         * was left or loaded again before the shipment was saved. Its number is put in the shipment without
+         * waiting for "Check status", otherwise the shipment is saved without a tracking number.
+         */
+        prefill: function() {
+            if (!this.orderId || !window.trackingControl) {
+                return;
+            }
+
+            dwe.ajax({
+                url: this.traceAction,
+                data: {
+                    order_id: this.orderId,
+                    form_key: window.FORM_KEY
+                },
+                type: "POST",
+                dataType: 'json',
+                success: function( e ) {
+                    if ( e && e.shipmentNumber ) {
+                        oxlTrackingInfo.updateButtons();
+                        oxlTrackingInfo.addTrackingCode( e );
+                    }
+                }
+            });
         },
         updateButtons: function() {
             dwe('#oxl-tracking-status span').text($t('Print'));
@@ -133,6 +172,10 @@ require([
     };    
 
     window.oxlTrackingInfo = oxlTrackingInfo;
+
+    dwe(function () {
+        oxlTrackingInfo.prefill();
+    });
 
     window.addEventListener( 'message', function( message ) {
     // Only messages from the Econt delivery system (exact origin of the service URL)

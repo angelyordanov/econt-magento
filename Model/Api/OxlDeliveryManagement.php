@@ -6,6 +6,8 @@ use \Oxl\Delivery\Api\OxlDeliveryManagementInterface;
 use \Oxl\Delivery\Model\OxlDeliveryFactory;
 use \Oxl\Delivery\Helper\DataFactory;
 use \Oxl\Delivery\Model\Offices;
+use \Magento\Framework\Data\Form\FormKey;
+use \Magento\Framework\Exception\AuthorizationException;
 
 class OxlDeliveryManagement implements OxlDeliveryManagementInterface
 {
@@ -27,6 +29,11 @@ class OxlDeliveryManagement implements OxlDeliveryManagementInterface
      * @var \Oxl\Delivery\Model\Offices
      */
     protected $offices;
+
+    /**
+     * @var \Magento\Framework\Data\Form\FormKey
+     */
+    protected $formKey;
     
     /**
      * Constructor
@@ -34,15 +41,33 @@ class OxlDeliveryManagement implements OxlDeliveryManagementInterface
      * @param OxlDeliveryFactory $testApiFactory
      * @param DataFactory $data
      * @param Offices $offices
+     * @param FormKey $formKey
      */
     public function __construct(
         OxlDeliveryFactory $testApiFactory,
         DataFactory $data,
-        Offices $offices
+        Offices $offices,
+        FormKey $formKey
     ) {
         $this->testApiFactory = $testApiFactory;
         $this->helper = $data;
         $this->offices = $offices;
+        $this->formKey = $formKey;
+    }
+
+    /**
+     * The requests that change the checkout session are for guests too, so they are open to everyone. The form key
+     * of the session keeps another site from sending them with the cookie of the customer.
+     *
+     * @param string|null $formKey
+     * @return void
+     * @throws AuthorizationException
+     */
+    private function checkFormKey($formKey)
+    {
+        if (!is_string($formKey) || $formKey === '' || !hash_equals($this->formKey->getFormKey(), $formKey)) {
+            throw new AuthorizationException(__('Invalid Form Key. Please refresh the page.'));
+        }
     }
 
     /**
@@ -70,11 +95,18 @@ class OxlDeliveryManagement implements OxlDeliveryManagementInterface
      * @param string $econt_id
      * @param float $shipping_price
      * @param float $shipping_price_cod
+     * @param string $form_key
      *
      * @return int status
      */
-    public function setPaymentData($econt_id = null, $shipping_price = null, $shipping_price_cod = null)
-    {
+    public function setPaymentData(
+        $econt_id = null,
+        $shipping_price = null,
+        $shipping_price_cod = null,
+        $form_key = null
+    ) {
+        $this->checkFormKey($form_key);
+
         $model = $this->testApiFactory->create();
         if (! $econt_id) {
             return self::SEVERE_ERROR;
@@ -95,11 +127,14 @@ class OxlDeliveryManagement implements OxlDeliveryManagementInterface
      * @api
      *
      * @param string $office_code
+     * @param string $form_key
      *
      * @return int status
      */
-    public function setOffice($office_code = null)
+    public function setOffice($office_code = null, $form_key = null)
     {
+        $this->checkFormKey($form_key);
+
         $office = $this->offices->get($office_code);
         $this->testApiFactory->create()->getCheckoutSession()->setEcontOfficeCode($office ? $office['code'] : null);
 
