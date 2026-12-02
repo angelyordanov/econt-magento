@@ -300,8 +300,11 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
         $person = trim($address->getFirstname() . ' ' . $address->getLastname());
         $company = trim((string)$address->getCompany());
 
+        // The contact person always: Econt takes some names for a company (a name with "ООД", "ЕТ" ..., or the name
+        // of one of its company clients) and then refuses the order without one ("За юридическо лице,
+        // задължително се попълва упълномощено лице.")
         $info['name'] = $company !== '' ? $company : $person;
-        $info['face'] = $company !== '' ? $person : '';
+        $info['face'] = $person;
         $info['phone'] = (string)$address->getTelephone();
         $info['email'] = (string)($order->getCustomerEmail() ?: $address->getEmail());
         $info['countryCode'] = 'BGR';
