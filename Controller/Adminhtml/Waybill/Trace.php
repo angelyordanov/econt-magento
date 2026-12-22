@@ -43,12 +43,12 @@ class Trace extends Action implements HttpPostActionInterface
     public function execute()
     {
         $result = $this->resultJsonFactory->create();
-        $orderId = (int)$this->getRequest()->getParam('order_id');
-        if ($orderId <= 0) {
+        $orderNumber = trim((string)$this->getRequest()->getParam('order_number'));
+        if ($orderNumber === '') {
             return $result->setData(['message' => __('Invalid order.')]);
         }
 
-        $response = $this->helper->checkEcontConfiguration(['private_key' => $this->helper->getPrivateKey()], $orderId);
+        $response = $this->helper->checkEcontConfiguration(['private_key' => $this->helper->getPrivateKey()], $orderNumber);
         if (!is_array($response)) {
             $response = ['message' => __('Invalid response from Econt.')];
         } elseif (isset($response['error'])) {

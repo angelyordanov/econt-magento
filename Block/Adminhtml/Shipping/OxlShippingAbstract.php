@@ -35,13 +35,13 @@ class OxlShippingAbstract extends Form
     }
 
     /**
-     * Get order ID
+     * The number that Econt knows the order by
      *
-     * @return int
+     * @return string
      */
-    public function getOrderId()
+    public function getOrderNumber()
     {
-        return $this->getOrder()->getId();
+        return (string)$this->getOrder()->getIncrementId();
     }
 
     /**
@@ -55,7 +55,7 @@ class OxlShippingAbstract extends Form
             return $this->waybillPopupUrl;
         }
         $helper = $this->helper();
-        $this->waybillPopupUrl = $helper->getWaybillPopupUrl($this->getOrder()->getId());
+        $this->waybillPopupUrl = $helper->getWaybillPopupUrl($this->getOrderNumber());
         return $this->waybillPopupUrl;
     }
 

@@ -120,13 +120,15 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
 
             $data = [
                 'id' => '',
-                'orderNumber' => $order->getId(),
+                'orderNumber' => (string)$order->getIncrementId(),
                 'status' => $order->getStatus(),
                 'orderTime' => '',
                 'cod' =>  $isCod? true : '',
                 'partialDelivery' => '',
                 'currency' => $order->getOrderCurrencyCode(),
-                'shipmentDescription' => '',
+                // Printed on the waybill, where the shop finds the parcel's order by it. In Bulgarian whatever the
+                // locale of the request: an order created in the admin is sent in the language of the admin.
+                'shipmentDescription' => 'Поръчка ' . $order->getIncrementId(),
                 'shipmentNumber' => '',
                 'customerInfo' => $this->getCustomerInfo($order),
                 'items' => [
@@ -146,7 +148,6 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
                 return false;
             }
 
-            $iteration = count($order->getAllVisibleItems());
             $taxDepartments = $this->getTaxDepartments()['departments'];
 
             foreach ($order->getAllVisibleItems() as $item) {
@@ -171,9 +172,6 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
 
                     array_push($data['items'], $orderItem);
                 }
-
-                $data['shipmentDescription'] .= $item->getName() . ($iteration === 1 ? '' : ', ');
-                --$iteration;
             }
 
             if ($shipping) {
@@ -194,8 +192,6 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
                 array_push($data['items'], $shippingItem);
             }
 
-            mb_strimwidth($data['shipmentDescription'], 0, 160, "...");
-            
             if ($order->getTotalItemCount() > 1 && $data['cod']) {
                 $data['partialDelivery'] = true;
             }

@@ -43,11 +43,11 @@ class LabelUrl extends Action implements HttpPostActionInterface
     public function execute()
     {
         $result = $this->resultJsonFactory->create();
-        $orderId = (int)$this->getRequest()->getParam('order_id');
-        if ($orderId <= 0) {
+        $orderNumber = trim((string)$this->getRequest()->getParam('order_number'));
+        if ($orderNumber === '') {
             return $result->setData(['error' => __('Invalid order.')]);
         }
 
-        return $result->setData($this->helper->getLabelUrl($orderId));
+        return $result->setData($this->helper->getLabelUrl($orderNumber));
     }
 }
