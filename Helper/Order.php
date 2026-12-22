@@ -19,6 +19,11 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
     public const CUSTOMER_INFO_ID = 'econt_customer_info_id';
 
     /**
+     * In kg
+     */
+    private const SHIPPING_WEIGHT = 0.001;
+
+    /**
      * @var \Magento\Checkout\Model\Session
      */
     protected $checkoutSession;
@@ -189,7 +194,7 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
                     $shippingItem['alternativeDepartment'] = $department;
                 }
 
-                array_push($data['items'], $shippingItem);
+                array_push($data['items'], $this->moveWeightToShipping($data['items'], $shippingItem));
             }
 
             if ($order->getTotalItemCount() > 1 && $data['cod']) {
@@ -372,6 +377,31 @@ class Order extends \Magento\Framework\App\Helper\AbstractHelper
     private function getTaxDepartments()
     {
         return $this->taxDepartments->parse($this->scopeConfig->getValue('carriers/econtdelivery/tax_departments'));
+    }
+
+    /**
+     * Econt's waybill form refuses a row without a weight ("Моля, въведете тегло."), and the shipping has none.
+     * It gets a gram from the heaviest row, so the weight of the parcel, which Econt prices, stays the same.
+     *
+     * @param array $items the rows of the products, the heaviest one is changed
+     * @param array $shippingItem
+     * @return array the row of the shipping
+     */
+    private function moveWeightToShipping(array &$items, array $shippingItem)
+    {
+        $heaviest = null;
+        foreach ($items as $index => $item) {
+            if ($heaviest === null || $item['totalWeight'] > $items[$heaviest]['totalWeight']) {
+                $heaviest = $index;
+            }
+        }
+
+        if ($heaviest !== null && $items[$heaviest]['totalWeight'] > self::SHIPPING_WEIGHT) {
+            $items[$heaviest]['totalWeight'] = round($items[$heaviest]['totalWeight'] - self::SHIPPING_WEIGHT, 3);
+            $shippingItem['totalWeight'] = self::SHIPPING_WEIGHT;
+        }
+
+        return $shippingItem;
     }
 
     /**
